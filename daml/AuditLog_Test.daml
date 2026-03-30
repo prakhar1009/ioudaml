@@ -1,0 +1,175 @@
+-- AuditLog_Test.daml
+-- Tests for audit logging functionality
+
+module AuditLog_Test where
+
+import Daml.Script
+import AuditLog
+import DA.Time
+
+-- TEST 1: Create IOU Audit Log
+testCreateIOUAuditLog : Script ()
+testCreateIOUAuditLog = do
+  alice <- allocatePartyWithHint "Alice" (PartyIdHint "Alice")
+  now <- getTime
+  
+  logId <- submit alice do
+    createCmd IOUAuditLog with
+      logId = "log-001"
+      iouId = "iou-12345"
+      action = "created"
+      actor = alice
+      timestamp = now
+      details = "IOU created for 100 USD"
+      amount = 100.0
+      currency = "USD"
+      fromParty = None
+      toParty = Some alice
+  
+  Some log <- queryContractId alice logId
+  assertMsg "Log ID should match" (log.logId == "log-001")
+  assertMsg "Action should be created" (log.action == "created")
+  assertMsg "Amount should be 100" (log.amount == 100.0)
+  
+  debug "TEST 1 PASSED: IOU audit log created"
+  return ()
+
+-- TEST 2: Transfer Audit Log
+testTransferAuditLog : Script ()
+testTransferAuditLog = do
+  alice <- allocatePartyWithHint "Alice" (PartyIdHint "Alice")
+  bob <- allocatePartyWithHint "Bob" (PartyIdHint "Bob")
+  prakhar <- allocatePartyWithHint "Prakhar" (PartyIdHint "Prakhar")
+  now <- getTime
+  
+  logId <- submit bob do
+    createCmd IOUAuditLog with
+      logId = "log-002"
+      iouId = "iou-12345"
+      action = "transferred"
+      actor = bob
+      timestamp = now
+      details = "IOU transferred from Bob to Prakhar"
+      amount = 100.0
+      currency = "USD"
+      fromParty = Some bob
+      toParty = Some prakhar
+  
+  Some log <- queryContractId bob logId
+  assertMsg "Action should be transferred" (log.action == "transferred")
+  assertMsg "From party should be Bob" (log.fromParty == Some bob)
+  assertMsg "To party should be Prakhar" (log.toParty == Some prakhar)
+  
+  debug "TEST 2 PASSED: Transfer audit log created"
+  return ()
+
+-- TEST 3: Repayment Audit Log
+testRepaymentAuditLog : Script ()
+testRepaymentAuditLog = do
+  alice <- allocatePartyWithHint "Alice" (PartyIdHint "Alice")
+  now <- getTime
+  
+  logId <- submit alice do
+    createCmd IOUAuditLog with
+      logId = "log-003"
+      iouId = "iou-12345"
+      action = "repaid"
+      actor = alice
+      timestamp = now
+      details = "IOU fully repaid"
+      amount = 100.0
+      currency = "USD"
+      fromParty = None
+      toParty = None
+  
+  Some log <- queryContractId alice logId
+  assertMsg "Action should be repaid" (log.action == "repaid")
+  
+  debug "TEST 3 PASSED: Repayment audit log created"
+  return ()
+
+-- TEST 4: User Activity Log
+testUserActivityLog : Script ()
+testUserActivityLog = do
+  alice <- allocatePartyWithHint "Alice" (PartyIdHint "Alice")
+  now <- getTime
+  
+  activityId <- submit alice do
+    createCmd UserActivityLog with
+      userId = alice
+      action = "login"
+      timestamp = now
+      ipAddress = Some "192.168.1.1"
+      userAgent = Some "Mozilla/5.0"
+      details = "User logged in successfully"
+  
+  Some activity <- queryContractId alice activityId
+  assertMsg "Action should be login" (activity.action == "login")
+  assertMsg "User ID should be Alice" (activity.userId == alice)
+  
+  debug "TEST 4 PASSED: User activity log created"
+  return ()
+
+-- TEST 5: System Event Log
+testSystemEventLog : Script ()
+testSystemEventLog = do
+  operator <- allocatePartyWithHint "Operator" (PartyIdHint "Operator")
+  now <- getTime
+  
+  eventId <- submit operator do
+    createCmd SystemEventLog with
+      eventId = "event-001"
+      eventType = "contract_deployed"
+      timestamp = now
+      severity = "info"
+      message = "IOU contract deployed successfully"
+      metadata = "{\"version\": \"1.0.0\", \"packageId\": \"abc123\"}"
+      operator = operator
+  
+  Some event <- queryContractId operator eventId
+  assertMsg "Event type should be contract_deployed" (event.eventType == "contract_deployed")
+  assertMsg "Severity should be info" (event.severity == "info")
+  
+  debug "TEST 5 PASSED: System event log created"
+  return ()
+
+-- TEST 6: Compliance Report
+testComplianceReport : Script ()
+testComplianceReport = do
+  operator <- allocatePartyWithHint "Operator" (PartyIdHint "Operator")
+  now <- getTime
+  let startDate = addRelTime now (days (-30))
+  
+  reportId <- submit operator do
+    createCmd ComplianceReport with
+      reportId = "report-2024-01"
+      reportType = "monthly"
+      startDate = startDate
+      endDate = now
+      totalIOUs = 50
+      totalAmount = 10000.0
+      currency = "USD"
+      numberOfTransfers = 15
+      numberOfRepayments = 10
+      generatedBy = operator
+      generatedAt = now
+  
+  Some report <- queryContractId operator reportId
+  assertMsg "Report type should be monthly" (report.reportType == "monthly")
+  assertMsg "Total IOUs should be 50" (report.totalIOUs == 50)
+  assertMsg "Total amount should be 10000" (report.totalAmount == 10000.0)
+  
+  -- Update report
+  newReportId <- submit operator do
+    exerciseCmd reportId UpdateReport with
+      newTotalIOUs = 55
+      newTotalAmount = 11000.0
+      newNumberOfTransfers = 17
+      newNumberOfRepayments = 12
+  
+  Some newReport <- queryContractId operator newReportId
+  assertMsg "Total IOUs should be updated to 55" (newReport.totalIOUs == 55)
+  assertMsg "Total amount should be updated" (newReport.totalAmount == 11000.0)
+  
+  debug "TEST 6 PASSED: Compliance report created and updated"
+  return ()

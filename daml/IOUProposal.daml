@@ -1,0 +1,136 @@
+-- IOUProposal.daml
+-- IOU proposal and approval workflow
+-- Implements a two-step process: propose then accept/reject
+
+module IOUProposal where
+
+import Daml.Script
+import IOU
+
+-- IOU Proposal Template
+-- Issuer proposes an IOU, owner must accept before it becomes active
+template IOUProposal
+  with
+    issuer : Party
+    owner : Party
+    amount : Decimal
+    currency : Text
+    description : Text
+    proposedAt : Time
+  where
+    signatory issuer
+    observer owner
+    
+    ensure amount > 0.0
+    
+    -- Owner accepts the proposal and creates the IOU
+    choice AcceptProposal : ContractId IOU
+      controller owner
+      do
+        create IOU with
+          issuer = issuer
+          owner = owner
+          amount = amount
+          currency = currency
+    
+    -- Owner rejects the proposal
+    choice RejectProposal : ()
+      controller owner
+      do
+        return ()
+    
+    -- Issuer can cancel the proposal before acceptance
+    choice CancelProposal : ()
+      controller issuer
+      do
+        return ()
+    
+    -- Issuer can update the proposal (creates new proposal)
+    choice UpdateProposal : ContractId IOUProposal
+      with
+        newAmount : Decimal
+        newCurrency : Text
+        newDescription : Text
+      controller issuer
+      do
+        assertMsg "Amount must be positive" (newAmount > 0.0)
+        create this with
+          amount = newAmount
+          currency = newCurrency
+          description = newDescription
+
+-- IOU Transfer Proposal Template
+-- Owner proposes to transfer IOU to a new owner
+-- New owner must accept before transfer completes
+template IOUTransferProposal
+  with
+    iouContractId : ContractId IOU
+    currentOwner : Party
+    newOwner : Party
+    issuer : Party
+    amount : Decimal
+    currency : Text
+    proposedAt : Time
+  where
+    signatory currentOwner
+    observer newOwner, issuer
+    
+    -- New owner accepts and transfer is executed
+    choice AcceptTransfer : ContractId IOU
+      controller newOwner
+      do
+        -- Archive the proposal and execute transfer on original IOU
+        -- Note: In production, you'd fetch and exercise the IOU contract
+        create IOU with
+          issuer = issuer
+          owner = newOwner
+          amount = amount
+          currency = currency
+    
+    -- New owner rejects the transfer
+    choice RejectTransfer : ()
+      controller newOwner
+      do
+        return ()
+    
+    -- Current owner can cancel the transfer proposal
+    choice CancelTransfer : ()
+      controller currentOwner
+      do
+        return ()
+
+-- IOU Payment Request Template
+-- Owner requests payment from issuer
+template IOUPaymentRequest
+  with
+    iouContractId : ContractId IOU
+    issuer : Party
+    owner : Party
+    amount : Decimal
+    currency : Text
+    requestedAt : Time
+    dueDate : Time
+    notes : Text
+  where
+    signatory owner
+    observer issuer
+    
+    -- Issuer acknowledges and agrees to pay
+    choice AcknowledgePayment : ()
+      controller issuer
+      do
+        return ()
+    
+    -- Issuer disputes the payment request
+    choice DisputePayment : ()
+      with
+        reason : Text
+      controller issuer
+      do
+        return ()
+    
+    -- Owner can cancel the payment request
+    choice CancelPaymentRequest : ()
+      controller owner
+      do
+        return ()

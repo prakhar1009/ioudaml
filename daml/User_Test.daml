@@ -1,0 +1,163 @@
+-- User_Test.daml
+-- Tests for User profile management contracts
+
+module User_Test where
+
+import Daml.Script
+import User
+import DA.Map as Map
+import DA.Time
+
+-- TEST 1: Create User Profile
+testCreateUserProfile : Script ()
+testCreateUserProfile = do
+  alice <- allocatePartyWithHint "Alice" (PartyIdHint "Alice")
+  now <- getTime
+  
+  profileId <- submit alice do
+    createCmd UserProfile with
+      userId = alice
+      username = "Alice"
+      email = "alice@example.com"
+      role = "issuer"
+      metadata = Map.fromList [("country", "USA"), ("verified", "true")]
+      createdAt = now
+  
+  Some profile <- queryContractId alice profileId
+  assertMsg "Username should be Alice" (profile.username == "Alice")
+  assertMsg "Email should match" (profile.email == "alice@example.com")
+  assertMsg "Role should be issuer" (profile.role == "issuer")
+  
+  debug "TEST 1 PASSED: User profile created successfully"
+  return ()
+
+-- TEST 2: Update User Profile
+testUpdateUserProfile : Script ()
+testUpdateUserProfile = do
+  bob <- allocatePartyWithHint "Bob" (PartyIdHint "Bob")
+  now <- getTime
+  
+  profileId <- submit bob do
+    createCmd UserProfile with
+      userId = bob
+      username = "Bob"
+      email = "bob@example.com"
+      role = "creditor"
+      metadata = Map.empty
+      createdAt = now
+  
+  -- Update profile
+  newProfileId <- submit bob do
+    exerciseCmd profileId UpdateProfile with
+      newEmail = "bob.new@example.com"
+      newMetadata = Map.fromList [("phone", "+1234567890")]
+  
+  Some newProfile <- queryContractId bob newProfileId
+  assertMsg "Email should be updated" (newProfile.email == "bob.new@example.com")
+  assertMsg "Metadata should be updated" (Map.size newProfile.metadata == 1)
+  
+  debug "TEST 2 PASSED: User profile updated successfully"
+  return ()
+
+-- TEST 3: User Connection - Pending
+testUserConnectionPending : Script ()
+testUserConnectionPending = do
+  alice <- allocatePartyWithHint "Alice" (PartyIdHint "Alice")
+  bob <- allocatePartyWithHint "Bob" (PartyIdHint "Bob")
+  now <- getTime
+  
+  connectionId <- submit alice do
+    createCmd UserConnection with
+      user1 = alice
+      user2 = bob
+      status = "pending"
+      createdAt = now
+  
+  Some connection <- queryContractId alice connectionId
+  assertMsg "Status should be pending" (connection.status == "pending")
+  assertMsg "User1 should be Alice" (connection.user1 == alice)
+  assertMsg "User2 should be Bob" (connection.user2 == bob)
+  
+  debug "TEST 3 PASSED: User connection created with pending status"
+  return ()
+
+-- TEST 4: Accept User Connection
+testAcceptUserConnection : Script ()
+testAcceptUserConnection = do
+  alice <- allocatePartyWithHint "Alice" (PartyIdHint "Alice")
+  bob <- allocatePartyWithHint "Bob" (PartyIdHint "Bob")
+  now <- getTime
+  
+  connectionId <- submit alice do
+    createCmd UserConnection with
+      user1 = alice
+      user2 = bob
+      status = "pending"
+      createdAt = now
+  
+  -- Bob accepts the connection
+  acceptedId <- submit bob do
+    exerciseCmd connectionId AcceptConnection
+  
+  Some accepted <- queryContractId alice acceptedId
+  assertMsg "Status should be accepted" (accepted.status == "accepted")
+  
+  debug "TEST 4 PASSED: User connection accepted"
+  return ()
+
+-- TEST 5: Reject User Connection
+testRejectUserConnection : Script ()
+testRejectUserConnection = do
+  alice <- allocatePartyWithHint "Alice" (PartyIdHint "Alice")
+  bob <- allocatePartyWithHint "Bob" (PartyIdHint "Bob")
+  now <- getTime
+  
+  connectionId <- submit alice do
+    createCmd UserConnection with
+      user1 = alice
+      user2 = bob
+      status = "pending"
+      createdAt = now
+  
+  -- Bob rejects the connection
+  submit bob do
+    exerciseCmd connectionId RejectConnection
+  
+  -- Connection should be archived
+  result <- queryContractId alice connectionId
+  assertMsg "Connection should be archived" (result == None)
+  
+  debug "TEST 5 PASSED: User connection rejected and archived"
+  return ()
+
+-- TEST 6: User Settings
+testUserSettings : Script ()
+testUserSettings = do
+  prakhar <- allocatePartyWithHint "Prakhar" (PartyIdHint "Prakhar")
+  
+  settingsId <- submit prakhar do
+    createCmd UserSettings with
+      userId = prakhar
+      notifications = True
+      defaultCurrency = "USD"
+      language = "en"
+      preferences = Map.fromList [("theme", "dark"), ("timezone", "UTC")]
+  
+  Some settings <- queryContractId prakhar settingsId
+  assertMsg "Notifications should be enabled" (settings.notifications == True)
+  assertMsg "Default currency should be USD" (settings.defaultCurrency == "USD")
+  
+  -- Update settings
+  newSettingsId <- submit prakhar do
+    exerciseCmd settingsId UpdateSettings with
+      newNotifications = False
+      newDefaultCurrency = "EUR"
+      newLanguage = "fr"
+      newPreferences = Map.fromList [("theme", "light")]
+  
+  Some newSettings <- queryContractId prakhar newSettingsId
+  assertMsg "Notifications should be disabled" (newSettings.notifications == False)
+  assertMsg "Currency should be EUR" (newSettings.defaultCurrency == "EUR")
+  
+  debug "TEST 6 PASSED: User settings created and updated"
+  return ()

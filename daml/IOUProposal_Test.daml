@@ -1,0 +1,222 @@
+-- IOUProposal_Test.daml
+-- Tests for IOU proposal and approval workflow
+
+module IOUProposal_Test where
+
+import Daml.Script
+import IOUProposal
+import IOU
+import DA.Time
+
+-- TEST 1: Create IOU Proposal
+testCreateIOUProposal : Script ()
+testCreateIOUProposal = do
+  alice <- allocatePartyWithHint "Alice" (PartyIdHint "Alice")
+  bob <- allocatePartyWithHint "Bob" (PartyIdHint "Bob")
+  now <- getTime
+  
+  proposalId <- submit alice do
+    createCmd IOUProposal with
+      issuer = alice
+      owner = bob
+      amount = 100.0
+      currency = "USD"
+      description = "Payment for services"
+      proposedAt = now
+  
+  Some proposal <- queryContractId alice proposalId
+  assertMsg "Issuer should be Alice" (proposal.issuer == alice)
+  assertMsg "Owner should be Bob" (proposal.owner == bob)
+  assertMsg "Amount should be 100" (proposal.amount == 100.0)
+  
+  debug "TEST 1 PASSED: IOU proposal created"
+  return ()
+
+-- TEST 2: Accept IOU Proposal
+testAcceptIOUProposal : Script ()
+testAcceptIOUProposal = do
+  alice <- allocatePartyWithHint "Alice" (PartyIdHint "Alice")
+  bob <- allocatePartyWithHint "Bob" (PartyIdHint "Bob")
+  now <- getTime
+  
+  proposalId <- submit alice do
+    createCmd IOUProposal with
+      issuer = alice
+      owner = bob
+      amount = 200.0
+      currency = "EUR"
+      description = "Loan agreement"
+      proposedAt = now
+  
+  -- Bob accepts the proposal
+  iouId <- submit bob do
+    exerciseCmd proposalId AcceptProposal
+  
+  Some iou <- queryContractId alice iouId
+  assertMsg "IOU issuer should be Alice" (iou.issuer == alice)
+  assertMsg "IOU owner should be Bob" (iou.owner == bob)
+  assertMsg "IOU amount should be 200" (iou.amount == 200.0)
+  
+  -- Proposal should be archived
+  proposalResult <- queryContractId alice proposalId
+  assertMsg "Proposal should be archived" (proposalResult == None)
+  
+  debug "TEST 2 PASSED: IOU proposal accepted and IOU created"
+  return ()
+
+-- TEST 3: Reject IOU Proposal
+testRejectIOUProposal : Script ()
+testRejectIOUProposal = do
+  alice <- allocatePartyWithHint "Alice" (PartyIdHint "Alice")
+  bob <- allocatePartyWithHint "Bob" (PartyIdHint "Bob")
+  now <- getTime
+  
+  proposalId <- submit alice do
+    createCmd IOUProposal with
+      issuer = alice
+      owner = bob
+      amount = 150.0
+      currency = "GBP"
+      description = "Disputed amount"
+      proposedAt = now
+  
+  -- Bob rejects the proposal
+  submit bob do
+    exerciseCmd proposalId RejectProposal
+  
+  -- Proposal should be archived
+  result <- queryContractId alice proposalId
+  assertMsg "Proposal should be archived after rejection" (result == None)
+  
+  debug "TEST 3 PASSED: IOU proposal rejected"
+  return ()
+
+-- TEST 4: Cancel IOU Proposal
+testCancelIOUProposal : Script ()
+testCancelIOUProposal = do
+  alice <- allocatePartyWithHint "Alice" (PartyIdHint "Alice")
+  bob <- allocatePartyWithHint "Bob" (PartyIdHint "Bob")
+  now <- getTime
+  
+  proposalId <- submit alice do
+    createCmd IOUProposal with
+      issuer = alice
+      owner = bob
+      amount = 75.0
+      currency = "USD"
+      description = "Changed my mind"
+      proposedAt = now
+  
+  -- Alice cancels the proposal
+  submit alice do
+    exerciseCmd proposalId CancelProposal
+  
+  result <- queryContractId alice proposalId
+  assertMsg "Proposal should be archived after cancellation" (result == None)
+  
+  debug "TEST 4 PASSED: IOU proposal cancelled by issuer"
+  return ()
+
+-- TEST 5: Update IOU Proposal
+testUpdateIOUProposal : Script ()
+testUpdateIOUProposal = do
+  alice <- allocatePartyWithHint "Alice" (PartyIdHint "Alice")
+  bob <- allocatePartyWithHint "Bob" (PartyIdHint "Bob")
+  now <- getTime
+  
+  proposalId <- submit alice do
+    createCmd IOUProposal with
+      issuer = alice
+      owner = bob
+      amount = 100.0
+      currency = "USD"
+      description = "Initial proposal"
+      proposedAt = now
+  
+  -- Alice updates the proposal
+  newProposalId <- submit alice do
+    exerciseCmd proposalId UpdateProposal with
+      newAmount = 150.0
+      newCurrency = "EUR"
+      newDescription = "Updated proposal"
+  
+  Some newProposal <- queryContractId alice newProposalId
+  assertMsg "Amount should be updated to 150" (newProposal.amount == 150.0)
+  assertMsg "Currency should be EUR" (newProposal.currency == "EUR")
+  assertMsg "Description should be updated" (newProposal.description == "Updated proposal")
+  
+  debug "TEST 5 PASSED: IOU proposal updated"
+  return ()
+
+-- TEST 6: IOU Transfer Proposal
+testIOUTransferProposal : Script ()
+testIOUTransferProposal = do
+  alice <- allocatePartyWithHint "Alice" (PartyIdHint "Alice")
+  bob <- allocatePartyWithHint "Bob" (PartyIdHint "Bob")
+  prakhar <- allocatePartyWithHint "Prakhar" (PartyIdHint "Prakhar")
+  now <- getTime
+  
+  -- Create an IOU first
+  iouId <- submit alice do
+    createCmd IOU with
+      issuer = alice
+      owner = bob
+      amount = 300.0
+      currency = "USD"
+  
+  -- Bob proposes to transfer to Prakhar
+  transferProposalId <- submit bob do
+    createCmd IOUTransferProposal with
+      iouContractId = iouId
+      currentOwner = bob
+      newOwner = prakhar
+      issuer = alice
+      amount = 300.0
+      currency = "USD"
+      proposedAt = now
+  
+  Some transferProposal <- queryContractId bob transferProposalId
+  assertMsg "Current owner should be Bob" (transferProposal.currentOwner == bob)
+  assertMsg "New owner should be Prakhar" (transferProposal.newOwner == prakhar)
+  
+  debug "TEST 6 PASSED: IOU transfer proposal created"
+  return ()
+
+-- TEST 7: Payment Request
+testIOUPaymentRequest : Script ()
+testIOUPaymentRequest = do
+  alice <- allocatePartyWithHint "Alice" (PartyIdHint "Alice")
+  bob <- allocatePartyWithHint "Bob" (PartyIdHint "Bob")
+  now <- getTime
+  let dueDate = addRelTime now (days 30)
+  
+  -- Create an IOU
+  iouId <- submit alice do
+    createCmd IOU with
+      issuer = alice
+      owner = bob
+      amount = 500.0
+      currency = "USD"
+  
+  -- Bob requests payment
+  paymentRequestId <- submit bob do
+    createCmd IOUPaymentRequest with
+      iouContractId = iouId
+      issuer = alice
+      owner = bob
+      amount = 500.0
+      currency = "USD"
+      requestedAt = now
+      dueDate = dueDate
+      notes = "Please pay by end of month"
+  
+  Some paymentRequest <- queryContractId bob paymentRequestId
+  assertMsg "Issuer should be Alice" (paymentRequest.issuer == alice)
+  assertMsg "Owner should be Bob" (paymentRequest.owner == bob)
+  
+  -- Alice acknowledges payment
+  submit alice do
+    exerciseCmd paymentRequestId AcknowledgePayment
+  
+  debug "TEST 7 PASSED: Payment request created and acknowledged"
+  return ()

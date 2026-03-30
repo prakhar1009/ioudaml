@@ -1,0 +1,106 @@
+-- AuditLog.daml
+-- Immutable audit trail for IOU transactions
+-- Provides compliance and tracking capabilities
+
+module AuditLog where
+
+import DA.Time
+import Daml.Script
+
+-- IOU Audit Log Template
+-- Records all actions taken on IOUs for compliance
+template IOUAuditLog
+  with
+    logId : Text            -- Unique identifier for this log entry
+    iouId : Text            -- Reference to IOU contract
+    action : Text           -- "created", "transferred", "repaid", "proposed", "rejected"
+    actor : Party           -- Party who performed the action
+    timestamp : Time        -- When the action occurred
+    details : Text          -- Additional details about the action
+    amount : Decimal        -- Amount involved
+    currency : Text         -- Currency
+    fromParty : Optional Party  -- For transfers: previous owner
+    toParty : Optional Party    -- For transfers: new owner
+  where
+    signatory actor
+    
+    -- Audit logs are immutable - no choices to modify
+    -- Custom archive choice for data retention policies
+    choice ArchiveAuditLog : ()
+      controller actor
+      do
+        return ()
+
+-- User Activity Log Template
+-- Tracks user actions for security and compliance
+template UserActivityLog
+  with
+    userId : Party
+    action : Text           -- "login", "logout", "profile_update", "settings_change"
+    timestamp : Time
+    ipAddress : Optional Text
+    userAgent : Optional Text
+    details : Text
+  where
+    signatory userId
+    
+    choice ArchiveActivityLog : ()
+      controller userId
+      do
+        return ()
+
+-- System Event Log Template
+-- Records system-level events
+template SystemEventLog
+  with
+    eventId : Text
+    eventType : Text        -- "contract_deployed", "party_allocated", "error"
+    timestamp : Time
+    severity : Text         -- "info", "warning", "error", "critical"
+    message : Text
+    metadata : Text         -- JSON string with additional data
+    operator : Party        -- System operator party
+  where
+    signatory operator
+    
+    choice ArchiveSystemEvent : ()
+      controller operator
+      do
+        return ()
+
+-- Compliance Report Template
+-- Aggregated compliance data for regulatory reporting
+template ComplianceReport
+  with
+    reportId : Text
+    reportType : Text       -- "daily", "weekly", "monthly", "annual"
+    startDate : Time
+    endDate : Time
+    totalIOUs : Int
+    totalAmount : Decimal
+    currency : Text
+    numberOfTransfers : Int
+    numberOfRepayments : Int
+    generatedBy : Party
+    generatedAt : Time
+  where
+    signatory generatedBy
+    
+    choice ArchiveComplianceReport : ()
+      controller generatedBy
+      do
+        return ()
+    
+    choice UpdateReport : ContractId ComplianceReport
+      with
+        newTotalIOUs : Int
+        newTotalAmount : Decimal
+        newNumberOfTransfers : Int
+        newNumberOfRepayments : Int
+      controller generatedBy
+      do
+        create this with
+          totalIOUs = newTotalIOUs
+          totalAmount = newTotalAmount
+          numberOfTransfers = newNumberOfTransfers
+          numberOfRepayments = newNumberOfRepayments

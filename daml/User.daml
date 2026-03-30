@@ -1,0 +1,101 @@
+-- User.daml
+-- User profile management on Canton Network
+-- Manages user identities and their metadata
+
+module User where
+
+import DA.Map (Map)
+import qualified DA.Map as Map
+import Daml.Script
+
+-- User Profile Template
+-- Stores user information on the ledger
+template UserProfile
+  with
+    userId : Party          -- Canton party identifier
+    username : Text         -- Display name
+    email : Text            -- Email address
+    role : Text             -- User role: "issuer", "creditor", "admin"
+    metadata : Map Text Text -- Additional user metadata
+    createdAt : Time        -- Profile creation timestamp
+  where
+    signatory userId
+    
+    -- User can update their own profile
+    choice UpdateProfile : ContractId UserProfile
+      with
+        newEmail : Text
+        newMetadata : Map Text Text
+      controller userId
+      do
+        create this with
+          email = newEmail
+          metadata = newMetadata
+    
+    -- Archive choice for GDPR compliance (CB-001)
+    choice ArchiveProfile : ()
+      controller userId
+      do
+        return ()
+
+-- User Connection Template
+-- Manages connections between users (like contacts/friends)
+template UserConnection
+  with
+    user1 : Party
+    user2 : Party
+    status : Text  -- "pending", "accepted", "blocked"
+    createdAt : Time
+  where
+    signatory user1
+    observer user2
+    
+    -- User2 can accept the connection
+    choice AcceptConnection : ContractId UserConnection
+      controller user2
+      do
+        assertMsg "Connection already accepted" (status == "pending")
+        create this with status = "accepted"
+    
+    -- User2 can reject the connection
+    choice RejectConnection : ()
+      controller user2
+      do
+        return ()
+    
+    -- Either user can remove the connection (archive)
+    choice RemoveConnection : ()
+      controller user1
+      do
+        return ()
+    
+    choice RemoveConnectionByUser2 : ()
+      controller user2
+      do
+        return ()
+
+-- User Settings Template
+-- Stores user preferences and settings
+template UserSettings
+  with
+    userId : Party
+    notifications : Bool
+    defaultCurrency : Text
+    language : Text
+    preferences : Map Text Text
+  where
+    signatory userId
+    
+    choice UpdateSettings : ContractId UserSettings
+      with
+        newNotifications : Bool
+        newDefaultCurrency : Text
+        newLanguage : Text
+        newPreferences : Map Text Text
+      controller userId
+      do
+        create this with
+          notifications = newNotifications
+          defaultCurrency = newDefaultCurrency
+          language = newLanguage
+          preferences = newPreferences
